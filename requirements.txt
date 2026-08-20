@@ -1,0 +1,15 @@
+# Core data pipeline
+pandas
+numpy
+openpyxl
+
+# Statistical analysis (hypothesis testing and post-hoc tests)
+scipy
+statsmodels
+
+# Visualisation
+matplotlib
+plotly
+
+# Interactive dashboard
+streamlit
