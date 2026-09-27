@@ -1,0 +1,30 @@
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Generated output (recreated by running the pipeline)
+Images/
+Reports/
+data/*.db
+
+# Local configuration (company-specific, not shared)
+config.json
+
+# Streamlit
+.streamlit/secrets.toml
+
+# OS / Office temp
+Thumbs.db
+.DS_Store
+desktop.ini
+~$*.xlsx
+~$*.docx

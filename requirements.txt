@@ -11,5 +11,8 @@ statsmodels
 matplotlib
 plotly
 
-# Interactive dashboard
+# Interactive web application
 streamlit
+
+# Testing
+pytest

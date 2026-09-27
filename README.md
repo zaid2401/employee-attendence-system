@@ -1,209 +1,379 @@
 # 📊 Employee Attendance Analysis and Performance Monitoring System
 
-An end-to-end **HR Analytics** project that turns raw daily attendance logs into
-statistically tested findings and rupee-denominated management decisions —
-attendance analysis, hypothesis testing, financial impact modelling, employee
-risk profiling, and an interactive dashboard. Built entirely in Python.
+A **production-ready HR analytics application**. Upload your organisation's
+attendance export and it validates the file, cleans it, tests five hypotheses,
+costs the result in rupees, flags the employees who need intervention, and
+generates the reports — through a web interface or the command line.
 
-Developed as an **MBA Capstone Project**.
+Built entirely in Python. Developed as an **MBA Capstone Project**.
 
 ---
 
 ## The Central Finding
 
-> The organisation was measuring the wrong thing.
+> Most organisations are measuring the wrong thing.
 >
 > Absenteeism gets the managerial attention. But once both are costed,
 > **overtime accounts for 83.7% of the financial impact and absenteeism only
 > 16.3%** — a ratio of roughly **5:1**. Annualised, that is **₹1.13 crore** for a
 > 120-person company.
 
-That inversion is the kind of insight a percentage-based HR dashboard cannot
-produce, and it is what this project is built to surface.
+Absence is rare (2% of days) and costs one times the daily wage. Overtime is
+common and costs **twice** the hourly rate under the Factories Act. A percentage
+based dashboard cannot surface that inversion; a costed one does immediately.
 
-## Project Overview
+## What makes it production-ready
 
-Most mid-sized companies record attendance diligently and analyse it rarely. The
-data drives payroll, then goes cold. This project treats attendance as a
-management information asset instead, and answers four questions with evidence:
+This is not a script that analyses one fixed file.
 
-1. Does attendance genuinely differ across departments, or is that just noise?
-2. Is attendance actually related to performance — and how strongly?
-3. What does poor attendance and overtime *cost*, in rupees?
-4. Which specific employees need intervention, and on what defensible basis?
+| Capability | What it does |
+|---|---|
+| **File upload** | Any `.xlsx`, `.xls`, `.csv` or `.tsv` attendance export |
+| **Schema validation** | Rejects bad files with actionable errors, never a stack trace |
+| **Fuzzy header matching** | `emp_id`, `Employee Code`, `EMPLOYEE ID` all understood |
+| **Value normalisation** | `P`, `Present`, `1`, `WFH` all map to Present |
+| **Graceful degradation** | Only 4 columns required; missing ones are synthesised, and analysis that genuinely needs them is disabled rather than faked |
+| **SQLite persistence** | Upload history — compare this quarter with last |
+| **Configuration UI** | Working days, overtime rate, risk weights, thresholds — per company |
+| **Template download** | Users get a correctly shaped file instead of a spec to interpret |
+| **Demonstration mode** | Generate simulated data on demand, segregated monthly, for demos without a real export |
+| **107 automated tests** | The Bradford and costing maths is verified against hand-worked figures |
+| **Shared core** | Web app and CLI call the *same* package — no duplicated logic |
 
-**No machine learning is used.** That is a deliberate design decision, not a
-limitation: in HR, decisions affect individual livelihoods and must be
-explainable to the person affected. Every number this system produces traces to
-an explicit, auditable calculation.
+## Architecture
+
+The analytical core is a package. Two front ends call it, so there is exactly
+one implementation of every calculation.
+
+```
+                        ┌───────────────────────┐
+                        │      app/ package     │
+                        │  ─────────────────    │
+     ┌─────────────────▶│  validation           │◀─────────────────┐
+     │                  │  cleaning             │                  │
+     │                  │  metrics              │                  │
+     │                  │  statistics           │                  │
+     │                  │  business             │                  │
+     │                  │  reporting            │                  │
+     │                  │  database · config    │                  │
+     │                  └───────────────────────┘                  │
+     │                                                             │
+┌────┴─────────┐                                        ┌──────────┴────────┐
+│  Dashboard/  │                                        │     Python/       │
+│  Streamlit   │                                        │  CLI pipeline     │
+│  6 pages     │                                        │  batch processing │
+└──────────────┘                                        └───────────────────┘
+     │                                                             │
+     └──────────────────▶  data/attendance.db  ◀──────────────────┘
+                           (shared SQLite store)
+```
+
+A dataset processed by the CLI appears in the dashboard automatically, and
+vice versa.
 
 ## Features
 
 **Data pipeline**
-- Simulated dataset generator — 120 employees × 6 months ≈ **15,480 records**,
-  with absence modelled as multi-day *spells* and a latent engagement factor
-  driving attendance, punctuality and performance
-- Cleaning pipeline: deduplication, categorical validation, date handling, and
-  per-column missing-value imputation using employee-specific medians
-- Engineered KPIs: attendance %, monthly attendance, total leaves, average
-  working hours, overtime totals, late-arrival counts
+- Upload validation with severity-ranked findings (error / warning / info)
+- Deduplication on employee + date, categorical validation, range clipping
+- Per-column imputation: employee median for recording gaps, structural zero
+  for non-present days, and **null preserved** where a value is genuinely not
+  applicable rather than missing
 
-**Statistical analysis** *(the MBA layer)*
-- **5 formal hypotheses** tested at α = 0.05 — chi-square tests of independence,
-  one-way ANOVA with Levene's test and Tukey HSD post-hoc, Pearson correlation,
-  and Welch's independent-samples t-test
-- **Effect sizes reported alongside every p-value** (Cramér's V, η², Cohen's d) —
-  because with 15,480 rows, significance testing alone manufactures findings that
-  do not merit action
-- Descriptive statistics with skewness/kurtosis, Shapiro–Wilk normality tests,
-  and a full correlation matrix
+**Statistical analysis (report output, not a dashboard page)**
+- The dashboard shows what happened and what it costs. Statistical analysis
+  belongs in the written report, so it is produced there rather than on screen.
+- **Key Findings** lead the workbook — each conclusion with the number, what it
+  means in plain words, and the action it implies
+- **5 hypotheses** at α = 0.05 — chi-square, one-way ANOVA (Levene's test and
+  Tukey HSD post-hoc), Pearson correlation, Welch's t-test
+- **Effect sizes beside every p-value** (Cramér's V, η², Cohen's d) — because on
+  15,000 rows significance alone will flag associations too small to act on
+- **Notable relationships** ranked by strength, with arithmetic artefacts
+  excluded rather than shown and disclaimed
+- Tests **refuse to run** on insufficient data rather than returning a
+  meaningless number
 
-**Business impact modelling**
-- **Bradford Factor** (S² × D) — the industry-standard absenteeism index, which
-  weights *disruptive scattered absence* far more heavily than planned blocks
-- Cost of absenteeism and overtime, the latter at the statutory **2× rate**
-  (Factories Act, 1948, Sec. 59)
-- **Rule-based employee risk scoring** — five transparent, self-calibrating rules;
-  every flag is explainable to the employee it concerns
+**Business impact**
+- **Bradford Factor** (S² × D) with configurable trigger bands
+- Absence and overtime costing at the statutory **2× rate**
+- **Rule-based risk scoring** — five transparent, self-calibrating rules
 - Costed intervention business case with ROI
 
 **Delivery**
-- Interactive **Streamlit dashboard**: 6 KPI cards, 8 charts, 4 cross-filtering
-  slicers, a Business Impact section, and an exportable HR watchlist
-- **6 formatted Excel reports** ready to circulate to management
-- **14 analysis charts** (Matplotlib)
-- Full **MBA capstone report** as a submission-ready Word document — 8 chapters,
-  31 tables, literature review, bibliography and 4 annexures
+- 5-page Streamlit application
+- 6 formatted Excel reports, each with an Assumptions sheet
+- 14 static charts for printed reports
 
 ## Tech Stack
 
 | Layer | Tool |
 |---|---|
 | Language | Python 3.14 |
-| Data manipulation | Pandas, NumPy |
-| Statistical testing | SciPy, Statsmodels |
-| Visualisation (static) | Matplotlib |
-| Visualisation (interactive) | Streamlit + Plotly |
+| Data | Pandas, NumPy |
+| Statistics | SciPy, Statsmodels |
+| Visualisation | Plotly (interactive), Matplotlib (static) |
+| Web application | Streamlit |
+| Persistence | SQLite |
 | Reporting | openpyxl |
-| Notebook | Jupyter |
-| Version control | Git / GitHub |
+| Testing | pytest |
 
 ## Folder Structure
 
 ```
 Employee_Attendance_Project/
 │
-├── Dataset/                        # Raw, cleaned, and summarised data (.xlsx)
-├── Python/
-│   ├── data_generation.py          # Simulated dataset generator
-│   ├── data_cleaning.py            # Dedupe, validate, impute, engineer
-│   ├── analysis.py                 # 11 exploratory charts
-│   ├── statistical_analysis.py     # Hypothesis testing H1–H5 + effect sizes
-│   ├── business_metrics.py         # Bradford Factor, costing, risk scoring
-│   ├── report_generation.py        # 4 formatted Excel HR reports
-│   └── EDA_Notebook.ipynb          # Interactive exploration
+├── app/                            # Analytical core — no file paths, no printing
+│   ├── config.py                   # Company assumptions, persisted to config.json
+│   ├── generator.py                # Simulated data + monthly segregation
+│   ├── schema.py                   # Column contract + alias maps
+│   ├── validation.py               # Upload checks → ValidationReport
+│   ├── cleaning.py                 # Repair + feature engineering
+│   ├── metrics.py                  # Employee / monthly / department aggregation
+│   ├── statistics.py               # Hypothesis tests with effect sizes
+│   ├── business.py                 # Bradford, costing, risk scoring
+│   ├── reporting.py                # Excel workbook builders
+│   └── database.py                 # SQLite persistence
+│
 ├── Dashboard/
+<<<<<<< HEAD
 │   └── dashboard.py                # Streamlit application
 ├── Reports/                        # 6 Excel reports
+=======
+│   ├── dashboard.py                # Entry point, navigation
+│   └── views/                      # One module per page
+│       ├── upload.py  generate.py  overview.py
+│       ├── business_view.py  reports_view.py  settings_view.py
+│       ├── state.py                # Shared session state + caching
+│       └── theme.py                # Chart palette and helpers
+│
+├── Python/                         # Command-line front end
+│   ├── run_pipeline.py             # ⭐ Full pipeline in one command
+│   ├── data_generation.py          # Sample data generator
+│   ├── data_cleaning.py            # Thin wrappers over app/
+│   ├── analysis.py  charts.py
+│   ├── statistical_analysis.py
+│   ├── business_metrics.py
+│   ├── report_generation.py
+│   └── EDA_Notebook.ipynb
+│
+├── tests/test_analysis.py          # 107 tests
+├── Dataset/  (+ Dataset/monthly/)  Reports/  Images/  data/
+>>>>>>> 1e4586c (Final project)
 ├── requirements.txt
 └── README.md
 ```
 
-## How to Run
-
-### 1. Install dependencies
+## Quick Start
 
 ```bash
 pip install -r requirements.txt
 ```
 
-### 2. Run the pipeline (from the `Python/` folder)
-
-```bash
-cd Python
-python data_generation.py
-python data_cleaning.py
-python analysis.py
-python statistical_analysis.py
-python business_metrics.py
-python report_generation.py
-```
-
-### 3. Launch the dashboard
+### Run the web application
 
 ```bash
 cd Dashboard
 python -m streamlit run dashboard.py
 ```
 
-Opens at `http://localhost:8501`.
+Opens at `http://localhost:8501`. Go to **Upload Data**, download the template
+or upload your own export, and the analysis follows automatically.
 
-*(Use `python -m streamlit` rather than a bare `streamlit` command — on many
-Windows installs the `streamlit.exe` shim is not on PATH, but the module form
-always works.)*
+No data to hand? Open **Generate Demo Data** — see below.
 
-### In VS Code
+*(Use `python -m streamlit`, not a bare `streamlit` — on many Windows installs
+the `streamlit.exe` shim is not on PATH, but the module form always works.)*
 
-Open the `Employee_Attendance_Project` folder, then use the integrated terminal
-(``Ctrl+` ``) and run the commands above. Open `Python/EDA_Notebook.ipynb`
-directly in VS Code to explore the analysis interactively (requires the Python
-and Jupyter extensions).
+### Run the command-line pipeline
 
+<<<<<<< HEAD
+=======
+```bash
+cd Python
+python run_pipeline.py --input "C:\path\to\your_export.xlsx" --save-db --name "Q1 FY26"
+```
+
+Validates, cleans, tests, costs, charts and reports in one command. `--save-db`
+makes the result visible in the dashboard.
+
+To process the bundled sample instead:
+
+```bash
+cd Python
+python data_generation.py
+python run_pipeline.py
+```
+
+### Run the tests
+
+```bash
+python -m pytest tests -v
+```
+
+## Demonstration Mode
+
+The **Generate Demo Data** page creates simulated attendance records on demand,
+so the system can be shown working end to end without a real HR export.
+
+Choose headcount, date range, and random seed — the same seed reproduces the
+dataset exactly, so a demonstration is repeatable. Two realism toggles matter:
+
+- **Seasonal variation** raises absence during the monsoon and festival months
+  and lowers it at financial year end, so the monthly trend chart shows a
+  pattern worth discussing rather than flat noise (typically a 3–5 percentage
+  point spread).
+- **Data quality issues** injects missing values and duplicate rows, so the
+  validation and cleaning stages visibly catch something during a demo.
+
+### Monthly segregation
+
+Generated data is **segregated by month by default** — one stored dataset per
+calendar month rather than a single combined file.
+
+This mirrors how HR data actually arrives: one export at the end of each payroll
+cycle. It also makes the upload history meaningful, since you can switch between
+months in the sidebar and compare them. Each month stands alone as a fully
+analysable dataset.
+
+```
+[SIMULATED] Demo — January 2026    1,100 records   50 employees
+[SIMULATED] Demo — February 2026   1,000 records   50 employees
+[SIMULATED] Demo — March 2026      1,100 records   50 employees
+[SIMULATED] Demo — April 2026      1,100 records   50 employees
+```
+
+Every generated dataset carries a **`[SIMULATED]`** prefix, so it can never be
+confused with a genuine upload. Individual months can also be downloaded as
+Excel files and re-uploaded through the Upload page to demonstrate the
+validation flow.
+
+The same thing from the command line:
+
+```bash
+cd Python
+python data_generation.py --employees 120 --monthly --save-db
+```
+
+| Flag | Effect |
+|---|---|
+| `--employees N` | Headcount to simulate |
+| `--start` / `--end` | Period, as `YYYY-MM-DD` |
+| `--seed N` | Reproducibility |
+| `--monthly` | Write one file per month into `Dataset/monthly/` |
+| `--save-db` | Store for the dashboard (one dataset per month with `--monthly`) |
+| `--no-seasonality` | Flat absence rates |
+| `--clean` | Skip injecting missing values and duplicates |
+
+## Using Your Own Data
+
+**Only four columns are required:** `Employee ID`, `Department`, `Date`,
+`Attendance Status`. Everything else is optional.
+
+Headers are matched loosely and values normalised, so a real HRMS export
+usually loads without editing:
+
+| Your file says | Interpreted as |
+|---|---|
+| `emp_id`, `Employee Code`, `EMPLOYEE ID` | Employee ID |
+| `DEPT`, `dept` | Department |
+| `attendance date`, `work date` | Date |
+| `P`, `present`, `1`, `WFH` | Present |
+| `A`, `0`, `no show` | Absent |
+| `Y`, `TRUE`, `late` | Late Arrival = Yes |
+
+Missing optional columns are created with safe defaults. Analysis that
+genuinely needs a column is **disabled rather than faked** — without `Salary`,
+attendance and statistical analysis run in full while financial impact reports
+as unavailable.
+
+Download the blank template from the Upload page to see the exact format.
+
+## Configuration
+
+Every business assumption is editable on the **Settings** page and persists to
+`config.json`:
+
+| Setting | Default | Why it matters |
+|---|---|---|
+| Working days per month | 22 | Use 26 for six-day operations |
+| Standard hours per day | 8 | Basis for the hourly wage |
+| **Salary basis** | monthly | Getting this wrong scales every cost by 12 |
+| Overtime multiplier | 2.0× | Factories Act, 1948, Sec. 59 (India) |
+| Bradford thresholds | 51 / 125 / 450 | Trigger points for each action band |
+| Risk weights | 30/25/20/15/10 | Must total 100 |
+| Significance level | 0.05 | Convention in management research |
+
+>>>>>>> 1e4586c (Final project)
 ## Results Snapshot
+
+*(From the bundled sample dataset — 15,480 records, 120 employees, 6 months.)*
 
 | Metric | Result |
 |---|---|
 | Overall attendance | **93.84%** |
-| Mean absenteeism rate | **2.04%** |
-| Attendance ↔ Performance | r = **0.358** (p < 0.001) — explains only **12.8%** of variance |
+| Absenteeism rate | **2.04%** |
+| Attendance ↔ Performance | r = **0.358** — explains only **12.8%** of variance |
 | Lateness ↔ Performance | r = **−0.424** — a *stronger* signal than attendance |
-| Six-month cost impact | **₹56.69 lakh** (overtime 83.7%, absence 16.3%) |
-| Annualised impact | **₹1.13 crore** (~₹94,000 per employee) |
-| Employees flagged high-risk | **14 of 120** (11.7%) |
-| Above Bradford warning threshold | **9 of 120** (7.5%) |
+| Six-month cost | **₹56.69 lakh** (overtime 83.7%, absence 16.3%) |
+| Annualised | **₹1.13 crore** (~₹94,000 per employee) |
+| High-risk employees | **14 of 120** (11.7%) |
+| Above Bradford threshold | **9 of 120** (7.5%) |
 
-**Hypothesis testing summary (α = 0.05)**
+**Hypothesis testing (α = 0.05)**
 
-| Hypothesis | Test | p-value | Effect size | Decision |
+| Hypothesis | Test | p | Effect size | Decision |
 |---|---|---|---|---|
 | H1: Attendance ~ Department | Chi-square | 0.0001 | V = 0.035 *(negligible)* | Reject H₀ |
-| H2: Performance ~ Department | One-way ANOVA | 0.2298 | η² = 0.068 | Fail to reject H₀ |
+| H2: Performance ~ Department | ANOVA | 0.2298 | η² = 0.068 | Fail to reject H₀ |
 | H3: Attendance ~ Performance | Pearson | 0.0001 | r² = 0.128 | Reject H₀ |
 | H4: Attendance ~ Punctuality | Welch t-test | 0.0418 | d = 0.385 | Reject H₀ |
 | H5: Lateness ~ Seniority | Chi-square | 0.3303 | V = 0.012 *(negligible)* | Fail to reject H₀ |
 
-Note H1: statistically significant, but with a **negligible effect size**. A
+**Note H1:** statistically significant with a **negligible effect size**. A
 manager reading only the p-value would restructure departmental policy over a
-3-point spread. This is exactly why effect sizes are reported throughout.
+3-point spread. This is precisely why effect sizes are reported throughout.
 
-Full statistical output is written to `Reports/Statistical_Analysis_Report.xlsx`
-and `Reports/Business_Impact_Analysis.xlsx`.
+## Why No Machine Learning
 
-## ⚠️ Note on the Data
+A deliberate design decision, not a limitation.
 
-**The dataset is simulated**, generated by `Python/data_generation.py`. It does
-not represent any real organisation or individual, and the statistical results
-describe the simulated data — they are **not empirical findings about a real
-workforce** and must not be cited as such.
+This system flags individual employees for managerial intervention. If someone
+is flagged, HR must be able to tell them **why**, and the employee must be able
+to contest it. The risk model gives an exact answer: *"low attendance, high
+Bradford Factor and frequent lateness — 65 points."*
 
-The simulation is grounded in the literature (absence modelled as multi-day
-spells; a latent engagement factor driving attendance, punctuality and
-performance per Harter, Schmidt & Hayes, 2002), and the disclosure is made in
-full in Section 3.2 of the capstone report.
+A tree ensemble might rank marginally better. It cannot be explained in an
+appraisal meeting. Where the output affects someone's livelihood and may be
+challenged, **explainability outweighs marginal accuracy**.
 
-**The pipeline runs on real data without any code changes** — drop a real export
-into `Dataset/raw_attendance_data.xlsx` and run from `data_cleaning.py` onward.
+Every figure the system produces traces to an explicit, auditable calculation.
+
+## ⚠️ Note on the Bundled Sample
+
+The dataset in `Dataset/` is **simulated**, generated by `data_generation.py`,
+and is there so the application can be explored before you have data of your
+own. It does not represent any real organisation, and its statistics are **not
+empirical findings about a real workforce**.
+
+The simulation is grounded in the literature — absence modelled as multi-day
+spells, and a latent engagement factor driving attendance, punctuality and
+performance together (Harter, Schmidt & Hayes, 2002).
+
+**The system is built for real data.** Upload your own file and none of the
+above applies.
 
 ## Future Improvements
 
-- Validate the system against a real organisational dataset
-- Extend to 24–36 months to enable seasonality and trend analysis
+- Role-based access control and an audit log (the watchlist holds sensitive
+  personal assessments)
+- Direct HRMS database connection with scheduled refresh, replacing file upload
 - Test whether the risk score predicts actual attrition — the highest-value
-  extension, converting a descriptive instrument into a validated leading indicator
+  extension, turning a descriptive instrument into a validated leading indicator
 - Expand the cost model to include replacement, service-level and supervisory costs
-- Connect to a live database with scheduled refresh instead of Excel exports
+- Longitudinal comparison across stored datasets
 
 ---
 
-*MBA Capstone Project. No machine learning used — every metric is a direct,
+*MBA Capstone Project. No machine learning — every metric is a direct,
 explainable calculation, auditable by design.*
